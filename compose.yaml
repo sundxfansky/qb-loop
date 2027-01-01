@@ -1,0 +1,23 @@
+services:
+  qb-loop:
+    image: ghcr.io/sundxfansky/qb-loop:latest
+    container_name: qb-loop
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      BIND: "127.0.0.1"
+      PORT: "${PORT:-8787}"
+      ADMIN_PASSWORD: "${ADMIN_PASSWORD:?Please set ADMIN_PASSWORD in .env}"
+      QB_URL: "${QB_URL:-http://127.0.0.1:8080}"
+    volumes:
+      - loop-data:/data
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    stop_grace_period: 30s
+    logging:
+      options:
+        max-size: "5m"
+        max-file: "2"
+volumes:
+  loop-data:

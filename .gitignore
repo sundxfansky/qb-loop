@@ -1,0 +1,9 @@
+.env
+data/
+__pycache__/
+*.pyc
+*.torrent
+*.tmp
+*.tar.gz
+.venv/
+.ruff_cache/

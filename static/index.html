@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>qB Loop · 循环下载控制台</title>
+    <link rel="icon" href="/icon.svg" />
+    <link rel="stylesheet" href="/style.css" />
+    <script defer src="/app.js"></script>
+  </head>
+  <body>
+    <section id="login" hidden>
+      <form id="auth" class="card">
+        <div class="brand"><img src="/icon.svg" alt="" />qB Loop</div>
+        <h1>登录控制台</h1>
+        <p>输入部署时设置的管理密码。</p>
+        <label
+          >管理密码<input
+            type="password"
+            required
+            autocomplete="current-password"
+            id="admin"
+            placeholder="ADMIN_PASSWORD"
+        /></label>
+        <div class="err" role="alert"></div>
+        <button class="primary">登录</button>
+      </form>
+    </section>
+    <div id="panel" hidden>
+      <header>
+        <div class="wrap bar">
+          <div class="brand"><img src="/icon.svg" alt="" />qB Loop</div>
+          <nav>
+            <button id="open">连接设置</button><button id="logout">退出</button>
+          </nav>
+        </div>
+      </header>
+      <main class="wrap">
+        <div class="bar title">
+          <h1>循环下载</h1>
+          <span id="connection" class="badge"></span>
+        </div>
+        <div id="alert" role="alert" hidden></div>
+        <div class="grid">
+          <section class="card hero">
+            <div class="bar">
+              <h2>本轮进度</h2>
+              <span id="mode" class="badge"></span>
+            </div>
+            <div class="overview">
+              <div class="ring">
+                <svg viewBox="0 0 200 200" aria-hidden="true">
+                  <circle cx="100" cy="100" r="88" />
+                  <circle
+                    id="arc"
+                    cx="100"
+                    cy="100"
+                    r="88"
+                    pathLength="100"
+                    stroke-dasharray="0 100"
+                  />
+                </svg>
+                <div>
+                  <b id="percent">—</b
+                  ><small>距离重置 <span id="remaining">—</span></small>
+                </div>
+              </div>
+              <div class="details">
+                <small>已完成 / 重置阈值</small>
+                <div class="amount">
+                  <strong id="completed">—</strong> /
+                  <span id="threshold">100 GiB</span>
+                </div>
+                <div class="stats">
+                  <div><small>下载速度</small><b id="speed">—</b></div>
+                  <div><small>重置次数</small><b id="rounds">0</b></div>
+                </div>
+              </div>
+            </div>
+            <div class="selected">
+              <div class="bar">
+                <small>当前任务</small><small id="state"></small>
+              </div>
+              <h3 id="name"></h3>
+              <small id="path"></small>
+            </div>
+          </section>
+          <section class="card settings">
+            <h2>循环规则</h2>
+            <form id="rule">
+              <label>下载任务<select id="torrent" required></select></label>
+              <label>重置阈值</label>
+              <div class="fields">
+                <input
+                  id="amount"
+                  type="number"
+                  required
+                  min="1"
+                  max="1000000"
+                  step="1"
+                  value="100"
+                  aria-label="数量"
+                /><select id="unit" aria-label="单位">
+                  <option>GiB</option>
+                  <option>GB</option>
+                </select>
+              </div>
+              <p id="hint">
+                每 5 秒检查一次。达到阈值后，删除目标数据并重新下载。
+              </p>
+              <button class="primary" id="enable">检查并开启循环</button>
+            </form>
+            <button id="disable" class="stop" hidden>关闭循环</button>
+            <button id="recover" hidden>确认已人工检查</button>
+          </section>
+        </div>
+        <section class="card logs">
+          <div class="bar">
+            <h2>运行日志</h2>
+            <small id="stamp"></small>
+          </div>
+          <div id="events"></div>
+        </section>
+        <footer>
+          qB Loop &nbsp; / &nbsp;
+          <a
+            href="https://github.com/sundxfansky/qb-loop"
+            target="_blank"
+            rel="noreferrer"
+            >GitHub</a
+          >
+        </footer>
+      </main>
+    </div>
+    <dialog id="settings">
+      <form id="configure">
+        <div class="bar">
+          <h2>连接 qBittorrent</h2>
+          <button type="button" class="close" aria-label="关闭">×</button>
+        </div>
+        <label
+          >WebUI 地址<input
+            id="url"
+            type="url"
+            required
+            placeholder="http://127.0.0.1:8080"
+        /></label>
+        <p>使用容器可访问的地址。仅在 qB 允许免登录时留空用户名和密码。</p>
+        <label>用户名<input id="user" autocomplete="username" /></label>
+        <label
+          >密码<input type="password" autocomplete="current-password" id="pass"
+        /></label>
+        <p>连接信息会保存在私有数据卷。修改地址后需重新选择任务。</p>
+        <div class="err" role="alert"></div>
+        <button class="primary">测试并保存</button>
+      </form>
+    </dialog>
+    <dialog id="confirmation">
+      <form id="confirm">
+        <div class="bar">
+          <h2 id="confirmTitle"></h2>
+          <button type="button" class="close" aria-label="关闭">×</button>
+        </div>
+        <p id="warning"></p>
+        <pre id="target"></pre>
+        <label
+          >输入哈希末六位 <b id="suffix"></b
+          ><input
+            id="code"
+            autocomplete="off"
+            required
+            minlength="6"
+            maxlength="6"
+        /></label>
+        <div class="err" role="alert"></div>
+        <button id="apply" class="danger"></button>
+      </form>
+    </dialog>
+  </body>
+</html>
