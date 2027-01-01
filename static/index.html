@@ -20,8 +20,8 @@
     <section id="login" hidden>
       <form id="auth" class="card">
         <div class="brand"><img src="/icon.svg" alt="" />qB Loop</div>
-        <h1>登录控制台</h1>
-        <p>输入部署时设置的管理密码。</p>
+        <h1 id="authTitle">登录控制台</h1>
+        <p id="authIntro">输入控制台管理密码。</p>
         <label
           >管理密码<input
             type="password"
@@ -30,8 +30,15 @@
             id="admin"
             placeholder="输入管理密码"
         /></label>
+        <label id="repeatLabel" hidden
+          >确认管理密码<input
+            type="password"
+            autocomplete="new-password"
+            id="repeat"
+            placeholder="再次输入管理密码"
+        /></label>
         <div class="err" role="alert"></div>
-        <button class="primary">登录</button>
+        <button class="primary" id="signIn">登录</button>
       </form>
     </section>
     <div id="panel" hidden>
@@ -39,7 +46,9 @@
         <div class="wrap bar">
           <div class="brand"><img src="/icon.svg" alt="" />qB Loop</div>
           <nav>
-            <button id="open">连接设置</button><button id="logout">退出</button>
+            <button id="open">连接设置</button
+            ><button id="editPassword" aria-label="修改管理密码">改密</button
+            ><button id="logout">退出</button>
           </nav>
         </div>
       </header>
@@ -145,7 +154,7 @@
           <div id="events"></div>
         </section>
         <footer>
-          qB Loop v1.0.1 &nbsp; / &nbsp;
+          qB Loop v1.0.2 &nbsp; / &nbsp;
           <a
             href="https://github.com/sundxfansky/qb-loop"
             target="_blank"
@@ -155,6 +164,40 @@
         </footer>
       </main>
     </div>
+    <dialog id="security" aria-labelledby="securityTitle">
+      <form id="changePassword">
+        <div class="bar">
+          <h2 id="securityTitle">修改管理密码</h2>
+          <button type="button" class="close" aria-label="关闭">×</button>
+        </div>
+        <p>保存后，其他设备需要重新登录。qB 的连接信息不变。</p>
+        <label
+          >当前管理密码<input
+            id="currentPassword"
+            type="password"
+            required
+            autocomplete="current-password"
+        /></label>
+        <label
+          >新管理密码<input
+            id="newPassword"
+            type="password"
+            required
+            minlength="12"
+            placeholder="至少 12 个字符"
+            autocomplete="new-password"
+        /></label>
+        <label
+          >确认新密码<input
+            id="repeatPassword"
+            type="password"
+            required
+            autocomplete="new-password"
+        /></label>
+        <div class="err" role="alert"></div>
+        <button class="primary">保存新密码</button>
+      </form>
+    </dialog>
     <dialog id="settings" aria-labelledby="settingsTitle">
       <form id="configure">
         <div class="bar">

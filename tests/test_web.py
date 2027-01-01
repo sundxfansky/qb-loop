@@ -17,6 +17,8 @@ class Dashboard(unittest.TestCase):
         app.cfg=dict(app.defaults,events=[])
         app.client=None
         app.ADMIN="local-test-only"
+        app.sessions.clear()
+        app.failures.clear()
         self.http=urllib.request.build_opener(urllib.request.ProxyHandler({}),urllib.request.HTTPCookieProcessor())
         service=app.ThreadingHTTPServer(('127.0.0.1',0),app.Handler)
         threading.Thread(target=service.serve_forever,args=(.01,),daemon=True).start()
@@ -36,6 +38,51 @@ class Dashboard(unittest.TestCase):
             'Content-Type':'application/x-bittorrent','X-Torrent-Hash':fake.h})
         with self.http.open(req) as r:
             return json.load(r)
+
+    def test_initial_password_and_change(self):
+        app.ADMIN=""
+        with self.assertRaises(urllib.error.HTTPError) as exc:
+            self.api("state")
+        self.assertEqual(json.load(exc.exception),{"setup_required":True})
+        for action in ("login","setup","password"):
+            with self.assertRaises(urllib.error.HTTPError):
+                self.api(action,dict(password="",current=""))
+        self.assertTrue(app.setup_required())
+        first="test-first-password"
+        second="test-second-password"
+        state=self.api("setup",dict(password=first))
+        self.assertFalse(app.setup_required())
+        self.assertNotIn(first,json.dumps(state))
+        self.assertNotIn(first,app.admin_file().read_text())
+        with self.assertRaises(urllib.error.HTTPError) as exc:
+            self.api("setup",dict(password=second))
+        self.assertEqual(exc.exception.code,409)
+        self.api("state")
+        with self.assertRaises(urllib.error.HTTPError):
+            self.api("password",dict(current="wrong",password=second))
+        previous=self.http
+        self.http=urllib.request.build_opener(urllib.request.ProxyHandler({}),urllib.request.HTTPCookieProcessor())
+        self.api("login",dict(password=first))
+        self.api("password",dict(current=first,password=second))
+        self.api("state")
+        self.http=previous
+        with self.assertRaises(urllib.error.HTTPError):
+            self.api("state")
+        with self.assertRaises(urllib.error.HTTPError):
+            self.api("login",dict(password=first))
+        self.api("login",dict(password=second))
+
+    def test_upgrade_password(self):
+        self.assertFalse(app.setup_required())
+        with self.assertRaises(urllib.error.HTTPError) as exc:
+            self.api("setup",dict(password="override-test"))
+        self.assertEqual(exc.exception.code,409)
+        self.api("login",dict(password=app.ADMIN))
+        self.api("password",dict(current=app.ADMIN,password="changed-test-only"))
+        self.api("logout",{})
+        with self.assertRaises(urllib.error.HTTPError):
+            self.api("login",dict(password=app.ADMIN))
+        self.api("login",dict(password="changed-test-only"))
 
     def test_no_login(self):
         self.api("login",dict(password=app.ADMIN))

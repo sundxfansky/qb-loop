@@ -8,13 +8,12 @@
 
 ## 安装到 Linux VPS
 
-需要 Docker、Compose v2、curl、OpenSSL 和已启用 WebUI 的 qBittorrent。镜像支持 Linux amd64 和 arm64。实际重置测试使用 qBittorrent 4.6.3 和 5.1.0，数据来自隔离环境生成的测试种子。
+需要 Docker、Compose v2、curl 和已启用 WebUI 的 qBittorrent。镜像支持 Linux amd64 和 arm64。实际重置测试使用 qBittorrent 4.4.1、4.6.3 和 5.1.0，数据来自隔离环境生成的测试种子。
 
-在 VPS 的终端执行以下命令。安装脚本使用 `~/qb-loop`，首次生成管理密码并保存到 `.env`。已有 Compose 文件和密码会保留。如果已运行旧版同名容器，先停止旧循环并处理容器名称冲突，避免两套程序管理同一任务。
+在 VPS 的终端执行以下命令。新装无需准备 `.env`。命令保留 `~/qb-loop` 中已有的 Compose 文件、环境变量文件和数据卷。已部署在其他目录时，请在原部署目录执行本文的更新命令。
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/sundxfansky/qb-loop/main/install.sh -o qb-loop-install.sh
-bash qb-loop-install.sh
+mkdir -p ~/qb-loop && cd ~/qb-loop && (test -f compose.yaml || curl -fsSL https://raw.githubusercontent.com/sundxfansky/qb-loop/main/compose.yaml -o compose.yaml) && docker compose up -d --pull always
 ```
 
 控制台默认仅监听 VPS 的 `127.0.0.1:8787`。在自己电脑上建立 SSH 隧道，替换用户名和主机地址，保持终端打开。
@@ -23,7 +22,9 @@ bash qb-loop-install.sh
 ssh -N -L 8787:127.0.0.1:8787 user@your-vps
 ```
 
-打开 <http://127.0.0.1:8787>，使用安装时显示的密码登录。如果需要域名访问，请使用 HTTPS 反向代理并给容器设置 `SECURE_COOKIE=1`。不要直接把 HTTP 管理端口暴露到公网。
+打开 <http://127.0.0.1:8787>，首次输入两次管理密码（至少 12 个字符）并保存。**请在开放公网反向代理前完成设置，首个提交密码的人会成为管理员。** 之后如需使用域名，请使用 HTTPS 反向代理并给容器设置 `SECURE_COOKIE=1`。不要直接把 HTTP 管理端口暴露到公网。
+
+页面右上角「改密」可验证当前密码并修改管理密码，其他登录会话随即失效。网页设置的管理密码以加盐哈希保存在 `/data/admin.json`。旧版升级请保留原 `ADMIN_PASSWORD` 登录，网页改密后以新密码为准。旧版 Compose 文件可能仍要求填写该环境变量。旧数据卷没有网页密码且缺少环境变量时，程序会停止启动，避免已有控制台被他人重新初始化。
 
 ## 配置和操作
 
@@ -62,12 +63,10 @@ docker compose logs --tail=50
 ```bash
 sha256sum --ignore-missing -c SHA256SUMS
 docker load -i qb-loop-linux-amd64.tar.gz
-umask 077
-test -f .env || printf 'ADMIN_PASSWORD=%s\n' "$(openssl rand -hex 18)" > .env
 docker compose up -d --pull never
 ```
 
-管理员密码在本机 `.env` 内。用 `docker compose stop` 停止服务，保留数据卷。更新前请确认当前没有执行重置。
+用 `docker compose stop` 停止服务，保留数据卷。更新前请确认当前没有执行重置。
 
 ## 开发
 

@@ -1,5 +1,6 @@
 """Single-instance qB Loop dashboard. Only the monitor thread performs resets."""
 import collections
+import hashlib
 import hmac
 import json
 import os
@@ -29,6 +30,37 @@ cfg = defaults.copy()
 status = dict(busy=False, connected=False, version="", torrents=[], error="", phase="", sampled=0)
 client = None
 MAX_TORRENT = 32*1024*1024
+PASSWORD_ROUNDS = 600_000
+
+def admin_file():
+    return qb.ROOT / "admin.json"
+
+def setup_required():
+    return not ADMIN and not admin_file().exists()
+
+def password_digest(password, salt, rounds):
+    return hashlib.pbkdf2_hmac("sha256",password.encode(),bytes.fromhex(salt),rounds).hex()
+
+def valid_admin(password):
+    path=admin_file()
+    if not path.exists():
+        return bool(ADMIN) and hmac.compare_digest(ADMIN.encode(),password.encode())
+    record=json.loads(path.read_text(encoding="utf8"))
+    digest=password_digest(password,record["salt"],record["rounds"])
+    return hmac.compare_digest(record["digest"],digest)
+
+def save_admin(password):
+    check(isinstance(password,str) and len(password.strip())>=12,"管理密码至少需要 12 个字符。")
+    salt=secrets.token_hex(16)
+    record=dict(salt=salt,rounds=PASSWORD_ROUNDS,digest=password_digest(password,salt,PASSWORD_ROUNDS))
+    path=admin_file()
+    temp=path.with_suffix(".tmp")
+    with temp.open("w",encoding="utf8") as f:
+        json.dump(record,f)
+        f.flush()
+        os.fsync(f.fileno())
+    temp.replace(path)
+    sessions.clear()
 
 def persist():
     temp = qb.CFG.with_suffix(".tmp")
@@ -267,6 +299,33 @@ class Handler(BaseHTTPRequestHandler):
         with LOCK:
             return sessions.get(self.session(),0)>time.time()
 
+    def authenticate(self,action,data):
+        with LOCK:
+            now=time.time()
+            if action=="setup":
+                if not setup_required():
+                    return self.send({"error":"管理密码已设置，请登录。"},409)
+                save_admin(data["password"])
+            else:
+                changing=action=="password"
+                if changing and not self.authorized():
+                    return self.send({},401)
+                if len(failures)==10 and now-failures[0]<60:
+                    return self.send({"error":"请稍等一分钟后再试。"},429)
+                if not valid_admin(data["current"] if changing else data["password"]):
+                    failures.append(now)
+                    return self.send({"error":"当前管理密码不正确。"},400 if changing else 401)
+                if changing:
+                    save_admin(data["password"])
+            failures.clear()
+            for key in list(sessions):
+                if sessions[key]<=now:
+                    sessions.pop(key)
+            token=secrets.token_urlsafe(32)
+            sessions[token]=now+43200
+            result=snapshot()
+        return self.send(result,cookie=token)
+
     def do_GET(self):
         self.path=self.path.partition("?")[0]
         assets={"/":("index.html","text/html"),"/app.js":("app.js","text/javascript"),"/style.css":("style.css","text/css"),"/icon.svg":("icon.svg","image/svg+xml")}
@@ -276,7 +335,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path=="/health":
             return self.send({"ok":True})
         if self.path=="/api/state":
-            return self.send(snapshot()) if self.authorized() else self.send({},401)
+            return self.send(snapshot()) if self.authorized() else self.send({"setup_required":setup_required()},401)
         self.send({},404)
 
     def do_POST(self):
@@ -295,20 +354,8 @@ class Handler(BaseHTTPRequestHandler):
             if not (0<length<=8192 and self.headers.get("X-QB-Loop")=="1" and self.headers.get_content_type()=="application/json"):
                 return self.send({},403)
             data=json.loads(self.rfile.read(length))
-            if self.path=="/api/login":
-                with LOCK:
-                    now=time.time()
-                    if len(failures)==10 and now-failures[0]<60:
-                        return self.send({"error":"请稍等一分钟后再登录。"},429)
-                    if not hmac.compare_digest(ADMIN.encode(),data["password"].encode()):
-                        failures.append(now)
-                        return self.send({"error":"管理密码不正确。"},401)
-                    failures.clear()
-                    for key in list(sessions):
-                        if sessions[key]<=now: sessions.pop(key)
-                    token=secrets.token_urlsafe(32)
-                    sessions[token]=now+43200
-                    return self.send(snapshot(),cookie=token)
+            if self.path in ("/api/setup","/api/login","/api/password"):
+                return self.authenticate(self.path[5:],data)
             if not self.authorized():
                 return self.send({},401)
             if self.path=="/api/logout":
@@ -325,8 +372,11 @@ class Handler(BaseHTTPRequestHandler):
         self.send(result)
 
 def main():
-    check(len(ADMIN)>=12,"请设置至少 12 位的 ADMIN_PASSWORD。")
     qb.ROOT.mkdir(mode=0o700,parents=True,exist_ok=True)
+    if not admin_file().exists():
+        check(not ADMIN or len(ADMIN)>=12,"请设置至少 12 位的 ADMIN_PASSWORD。")
+        check(ADMIN or not (qb.CFG.exists() or qb.PENDING.exists()),
+              "旧数据卷需要原 ADMIN_PASSWORD。登录后可在网页改密，再移除环境变量。")
     if qb.CFG.exists():
         cfg.update(json.loads(qb.CFG.read_text(encoding="utf8")))
     if qb.PENDING.exists():

@@ -61,12 +61,24 @@ function notice(text) {
   put("notice", text);
   if (text) noticeTimer = setTimeout(() => ($("notice").hidden = true), 5000);
 }
-function login(message = "") {
+function login(message = "", setup = false) {
   document.querySelectorAll("dialog[open]").forEach((d) => d.close());
   document.querySelectorAll("form").forEach((f) => f.reset());
   $("torrent").replaceChildren();
   $("events").replaceChildren();
   $("auth").querySelector(".err").textContent = message;
+  put("authTitle", setup ? "设置管理密码" : "登录控制台");
+  put(
+    "authIntro",
+    setup
+      ? "首次使用，请设置至少 12 个字符的控制台密码。请妥善保存。"
+      : "输入控制台管理密码。",
+  );
+  put("signIn", setup ? "设置密码并登录" : "登录");
+  $("admin").autocomplete = setup ? "new-password" : "current-password";
+  $("admin").minLength = setup ? 12 : 0;
+  $("repeatLabel").hidden = !setup;
+  $("repeat").required = setup;
   $("panel").hidden = $("boot").hidden = true;
   $("login").hidden = false;
   state = pending = lastKey = logKey = null;
@@ -96,7 +108,14 @@ async function api(path, body, signal) {
           }
         : {}),
   });
-  if (response.status === 401 && path !== "login") return null;
+  if (response.status === 401 && path !== "login") {
+    if (path === "state") {
+      const auth = await response.json().catch(() => null);
+      if (auth?.setup_required === true) return { setup_required: true };
+    }
+    return null;
+  }
+  if (path === "setup" && response.status === 409) return null;
   let data;
   try {
     data = await response.json();
@@ -409,6 +428,7 @@ function render(s) {
   for (const id of ["amount", "unit", "filter"])
     $(id).disabled = working || locked();
   $("open").disabled = working;
+  $("editPassword").disabled = working;
   $("logout").disabled = working;
   $("open").title = locked() ? "关闭循环并处理未完成的重置后可修改连接" : "";
   $("disable").hidden = !s.enabled;
@@ -471,8 +491,8 @@ async function sync() {
   try {
     const data = await api("state", null, request.signal);
     if (token !== generation) return;
-    if (!data) {
-      login(state ? "登录已过期，请重新登录。" : "");
+    if (!data || data.setup_required) {
+      login(state ? "登录已过期，请重新登录。" : "", !!data?.setup_required);
       return;
     }
     networkError = "";
@@ -494,6 +514,8 @@ function busy(form, on, action) {
       button.dataset.normal = button.textContent;
       button.textContent = {
         login: "正在登录…",
+        setup: "正在设置…",
+        password: "正在保存…",
         connect: "正在连接…",
         disable: "正在关闭…",
         enable: "正在校验并备份…",
@@ -565,15 +587,27 @@ async function post(action, body, form) {
     return;
   }
   if (action === "logout" || !data) {
-    login(action === "logout" ? "" : "登录已过期，请重新登录。");
+    login(
+      action === "logout"
+        ? ""
+        : action === "setup"
+          ? "管理密码已设置，请登录。"
+          : "登录已过期，请重新登录。",
+    );
     return;
   }
   form?.closest("dialog")?.close();
-  $("admin").value = $("pass").value = "";
+  $("admin").value = $("repeat").value = $("pass").value = "";
   networkError = "";
   render(data);
-  if (action === "login" && !data.connected && !locked() && !data.has_password)
+  if (
+    (action === "login" || action === "setup") &&
+    !data.connected &&
+    !locked() &&
+    !data.has_password
+  )
     $("open").click();
+  if (action === "password") notice("管理密码已修改，其他设备已退出。");
   if (action === "connect")
     notice(
       (data.username ? "密码登录" : "免登录") +
@@ -585,9 +619,37 @@ async function post(action, body, form) {
   if (action === "recover") notice("已解除锁定，循环仍保持关闭。");
   schedule(action === "enable" ? 600 : 4000);
 }
+function passwordsMatch(form, password, repeat) {
+  if (password.value === repeat.value) return true;
+  form.querySelector(".err").textContent = "两次输入的密码不一致。";
+  repeat.select();
+  return false;
+}
 $("auth").onsubmit = (e) => {
   e.preventDefault();
-  post("login", { password: $("admin").value }, e.currentTarget);
+  const setup = !$("repeatLabel").hidden;
+  if (setup && !passwordsMatch(e.currentTarget, $("admin"), $("repeat")))
+    return;
+  post(
+    setup ? "setup" : "login",
+    { password: $("admin").value },
+    e.currentTarget,
+  );
+};
+$("editPassword").onclick = () => {
+  $("changePassword").reset();
+  $("changePassword").querySelector(".err").textContent = "";
+  $("security").showModal();
+};
+$("changePassword").onsubmit = (e) => {
+  e.preventDefault();
+  if (!passwordsMatch(e.currentTarget, $("newPassword"), $("repeatPassword")))
+    return;
+  post(
+    "password",
+    { current: $("currentPassword").value, password: $("newPassword").value },
+    e.currentTarget,
+  );
 };
 $("logout").onclick = () => post("logout", {});
 $("disable").onclick = () => post("disable", {});
@@ -722,6 +784,7 @@ document.querySelectorAll("dialog").forEach((dialog) => {
   dialog.addEventListener("close", () => {
     if (dialog.open) return;
     if (dialog.id === "settings") $("pass").value = "";
+    else if (dialog.id === "security") $("changePassword").reset();
     else {
       pending = null;
       $("code").value = "";
