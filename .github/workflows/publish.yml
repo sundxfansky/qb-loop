@@ -67,7 +67,7 @@ jobs:
           for arch in amd64 arm64; do
             docker pull --platform "linux/$arch" "$IMAGE:$REF"
             docker tag "$IMAGE:$REF" "$IMAGE:latest"
-            docker save "$IMAGE:latest" | gzip > "qb-loop-linux-$arch.tar.gz"
+            docker image save --platform "linux/$arch" "$IMAGE:latest" | gzip > "qb-loop-linux-$arch.tar.gz"
           done
           sha256sum *.tar.gz compose.yaml > SHA256SUMS
           gh release create "$REF" --verify-tag --title "qB Loop $REF" --generate-notes *.tar.gz compose.yaml SHA256SUMS
