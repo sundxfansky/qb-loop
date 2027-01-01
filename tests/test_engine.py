@@ -14,6 +14,9 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self,*a):pass
     def do_GET(self):
         s=self.server
+        if not s.anonymous and self.headers.get('Cookie')!='SID=test':
+            self.send_error(403)
+            return
         if self.path=='/api/v2/app/version': out=s.version.encode()
         elif self.path=='/api/v2/torrents/export?hash='+h: out=blob
         elif self.path.startswith('/api/v2/torrents/info'):
@@ -30,12 +33,13 @@ class Handler(BaseHTTPRequestHandler):
         a=self.path.split('/')[-1]
         stop='pausedDL' if s.version.startswith('v4') else 'stoppedDL'
         if a=='login':
+            s.logins+=1
             self.send_response(200)
             self.send_header('Set-Cookie','SID=test; Path=/')
             self.end_headers()
             self.wfile.write(b'Ok.')
             return
-        if self.headers.get('Cookie')!='SID=test':
+        if not s.anonymous and self.headers.get('Cookie')!='SID=test':
             self.send_error(403)
             return
         s.calls.append(a)
@@ -72,6 +76,8 @@ class Tests(unittest.TestCase):
         s.fail=False
         s.others=[dict(base,hash='b'*40,content_path='/media/other')]
         s.calls=[]
+        s.anonymous=False
+        s.logins=0
         threading.Thread(target=s.serve_forever,args=(.01,),daemon=True).start()
         self.addCleanup(s.server_close)
         self.addCleanup(s.shutdown)

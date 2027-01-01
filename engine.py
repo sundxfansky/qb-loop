@@ -29,8 +29,11 @@ class Client:
             result = self.api('auth/login', {'username':cfg['username'], 'password':cfg['password']})
             check(result.strip() == b'Ok.', 'WebUI 登录失败，请核对用户名和密码。')
         self.version = self.api('app/version').decode().strip()
-        self.major = int(self.version.lstrip('v').split('.')[0])
-        check(self.major in (4,5), '仅支持 qB 4.5+ 或 5.x，请检查版本。')
+        version = re.match(r'^v?(\d+)\.(\d+)', self.version)
+        check(version, '该地址未返回 qB 版本，请检查 WebUI 地址和登录方式。')
+        self.major, self.minor = map(int,version.groups())
+        check(self.major in (4,5) and (self.major,self.minor)>=(4,3), '需要 qB 4.3 或更高版本。')
+        self.can_export = (self.major,self.minor)>=(4,5)
         self.stop = 'stop' if self.major == 5 else 'pause'
         self.start = 'start' if self.major == 5 else 'resume'
 

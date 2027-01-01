@@ -10,7 +10,7 @@ jobs:
     runs-on: ubuntu-24.04
     strategy:
       matrix:
-        distro: ["ubuntu:24.04", "debian:trixie-slim"]
+        distro: ["ubuntu:22.04", "ubuntu:24.04", "debian:trixie-slim"]
     container: ${{ matrix.distro }}
     timeout-minutes: 6
     steps:

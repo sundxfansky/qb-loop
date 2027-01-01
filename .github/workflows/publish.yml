@@ -20,6 +20,8 @@ jobs:
       - run: |
           python3 -m unittest discover -s tests -v
           node --check static/app.js
+          npm install --prefix "$RUNNER_TEMP/ui" --ignore-scripts --no-audit --no-fund playwright-core@1.66.1
+          NODE_PATH="$RUNNER_TEMP/ui/node_modules" node tests/ui.cjs
           ADMIN_PASSWORD=ci-placeholder docker compose config --quiet
           docker build -t qb-loop:test .
           docker run -d --name smoke -p 127.0.0.1:18787:8787 --read-only --cap-drop ALL -e ADMIN_PASSWORD="$(openssl rand -hex 20)" qb-loop:test
@@ -65,7 +67,11 @@ jobs:
           REF: ${{ github.ref_name }}
         run: |
           for arch in amd64 arm64; do
-            docker pull --platform "linux/$arch" "$IMAGE:$REF"
+            for delay in 2 5 10 20 0; do
+              docker pull --platform "linux/$arch" "$IMAGE:$REF" && break
+              if [ "$delay" = 0 ]; then exit 1; fi
+              sleep "$delay"
+            done
             docker tag "$IMAGE:$REF" "$IMAGE:latest"
             docker image save --platform "linux/$arch" "$IMAGE:latest" | gzip > "qb-loop-linux-$arch.tar.gz"
           done

@@ -28,6 +28,7 @@ defaults = dict(url=os.getenv("QB_URL","http://127.0.0.1:8080").rstrip("/"),
 cfg = defaults.copy()
 status = dict(busy=False, connected=False, version="", torrents=[], error="", phase="", sampled=0)
 client = None
+MAX_TORRENT = 32*1024*1024
 
 def persist():
     temp = qb.CFG.with_suffix(".tmp")
@@ -58,13 +59,55 @@ def connect(settings):
     check(u.scheme in ('http','https') and u.hostname and not u.username and not u.password and not u.query and not u.fragment,'请输入完整的 qB WebUI 地址。')
     return qb.Client(settings)
 
+class LoginRequired(RuntimeError):
+    pass
+
+def test_connection(settings, mode):
+    check(mode in ('auto','none','password'), '请选择连接方式。')
+    if mode in ('none','auto'):
+        try:
+            q=connect(dict(settings,username='',password=''))
+            rows=q.info()
+        except urllib.error.HTTPError as exc:
+            if exc.code not in (401,403):
+                raise
+            if mode=='none' or not settings['username'] or not settings['password']:
+                raise LoginRequired('qB 不允许免登录，请使用用户名和密码。') from exc
+        else:
+            settings.update(username='',password='')
+            return q,rows
+    check(settings['username'] and settings['password'],'请填写 qB 的用户名和密码。')
+    q=connect(settings)
+    return q,q.info()
+
+def save_backup(h,blob):
+    path=qb.backup(h)
+    try:
+        qb.verify(blob,h)
+    except (ValueError,IndexError,RecursionError) as exc:
+        raise RuntimeError('种子文件损坏或格式错误。') from exc
+    tmp=path.with_suffix('.part')
+    tmp.write_bytes(blob)
+    qb.verify(tmp.read_bytes(),h)
+    tmp.replace(path)
+
+def import_backup(h,blob):
+    with LOCK:
+        check(not cfg['enabled'] and not status['busy'] and not qb.PENDING.exists(),'请先关闭循环并完成检查。')
+        check(client and status['connected'] and client.one(h),'任务不存在或已断开连接。')
+        save_backup(h,blob)
+        event('已校验并保存种子备份','ok')
+
 def rows_for_ui(rows):
     keys=('name','hash','total_size','size','content_path','save_path','completed','state','dlspeed','progress')
     return [{k:t.get(k) for k in keys} for t in rows]
 
 def snapshot():
     with LOCK:
-        return dict(status, **{k:cfg[k] for k in ("url","username","enabled","rounds","events","target")},
+        return dict(status, **{k:cfg[k] for k in ("url","username","enabled","rounds","target")},
+                    can_export=getattr(client,'can_export',None),
+                    backups=[p.stem for p in qb.ROOT.glob('*.torrent') if p.is_file()] if client and not client.can_export else [],
+                    events=cfg["events"].copy(),
                     pending=qb.PENDING.exists(),has_password=bool(cfg["password"]))
 
 def phase(text):
@@ -78,14 +121,14 @@ def poll():
         if not cfg['password'] and cfg['username'] and not client:
             status.update(error='请先连接 qBittorrent WebUI。')
             return 30
-        local=client
+        previous=local=client
         settings=cfg.copy()
     try:
         if not local:
             local=connect(settings)
         rows=local.info()
         with LOCK:
-            if any(cfg[k]!=settings[k] for k in ("username","url","password")):
+            if client is not previous or any(cfg[k]!=settings[k] for k in ("username","url","password","target","enabled")):
                 return 1
             client=local
             status.update(connected=True,version=local.version,torrents=rows_for_ui(rows),sampled=int(time.time()),error="")
@@ -96,13 +139,17 @@ def poll():
             status["busy"]=True
     except Exception as exc:
         with LOCK:
-            if client is local: client=None
+            if client is not previous:
+                return 1
+            client=None
             status.update(connected=False,error=reason(exc))
         return 30
     try:
         if qb.cycle(local,target,t,phase):
             with LOCK:
                 cfg["rounds"]+=1
+                # Don't present the pre-reset sample as the new round.
+                status["torrents"]=[row for row in status["torrents"] if row['hash']!=target['hash']]
                 event(f"第 {cfg['rounds']} 轮重置完成","ok")
             return 1
     except Exception as exc:
@@ -143,19 +190,20 @@ def change(action,data):
         elif action=='connect':
             check(not cfg["enabled"] and not qb.PENDING.exists(),'请先关闭循环并处理未完成的重置。')
             url=data['url'].strip().rstrip('/')
-            username=data['username'].strip()
-            password=data['password']
+            username=data.get('username','').strip()
+            password=data.get('password','')
             if not password and username and url==cfg['url'] and username==cfg['username']:
                 password=cfg['password']
             settings=dict(url=url,username=username,password=password)
-            new=connect(settings)
-            rows=new.info()
+            mode=data.get('auth_mode','password' if username else 'none')
+            new,rows=test_connection(settings,mode)
             if cfg["url"]!=url:
                 cfg.update(target=None,rounds=0)
             cfg.update(settings)
             client=new
             status.update(connected=True,version=new.version,torrents=rows_for_ui(rows),error="",sampled=int(time.time()))
-            event('WebUI 连接成功，已读取下载任务','ok')
+            method='密码登录' if settings['username'] else '免登录'
+            event(f'WebUI 连接成功（{method}），已读取 {len(rows)} 个任务','ok')
         elif action=='enable':
             check(not cfg['enabled'] and not qb.PENDING.exists(),'已启用或存在未完成的重置。')
             check(client and status['connected'],'请先连接 qB。')
@@ -163,20 +211,19 @@ def change(action,data):
             path=qb.backup(h)
             check(data.get('confirm')==h[-6:],'请输入目标哈希末六位。')
             unit=data['unit']
-            limit=int(data['amount'])
-            check(1<=limit<=1000000 and unit in ('GB','GiB'),'请输入有效的整数阈值。')
+            limit=data['amount']
+            check(type(limit) is int and 1<=limit<=1000000 and unit in ('GB','GiB'),'请输入 1 到 1,000,000 之间的整数阈值。')
             t=client.one(h)
             check(t and t['progress']<1 and t['content_path']==data['content_path'] and t['total_size']==data['total_size'],'任务已变化或完成，请重新选择。')
             target={k:t[k] for k in ('hash','name','content_path','save_path','total_size')}
             target.update(download_path=t.get('download_path',''),limit=limit*(qb.G if unit=='GiB' else 10**9),unit=unit,amount=limit)
             qb.validate(t,target)
             qb.unique(client,target)
-            blob=client.api('torrents/export?hash='+h)
-            qb.verify(blob,h)
-            tmp=path.with_suffix('.part')
-            tmp.write_bytes(blob)
-            qb.verify(tmp.read_bytes(),h)
-            tmp.replace(path)
+            if client.can_export:
+                save_backup(h,client.api('torrents/export?hash='+h))
+            else:
+                check(path.is_file(),'该版本无法导出种子，请先提供原始 .torrent 文件。')
+                qb.verify(path.read_bytes(),h)
             if cfg['target']!=target:
                 cfg['rounds']=0
             cfg.update(target=target,enabled=True)
@@ -221,6 +268,7 @@ class Handler(BaseHTTPRequestHandler):
             return sessions.get(self.session(),0)>time.time()
 
     def do_GET(self):
+        self.path=self.path.partition("?")[0]
         assets={"/":("index.html","text/html"),"/app.js":("app.js","text/javascript"),"/style.css":("style.css","text/css"),"/icon.svg":("icon.svg","image/svg+xml")}
         if self.path in assets:
             name,kind=assets[self.path]
@@ -234,6 +282,16 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         try:
             length=int(self.headers.get("Content-Length","0"))
+            if self.path=="/api/backup":
+                if not self.authorized():
+                    return self.send({},401)
+                if self.headers.get("X-QB-Loop")!="1" or self.headers.get_content_type()!="application/x-bittorrent":
+                    return self.send({},403)
+                check(0<length<=MAX_TORRENT,'请提供不超过 32 MiB 的 .torrent 文件。')
+                h=self.headers.get('X-Torrent-Hash','')
+                qb.backup(h)
+                import_backup(h,self.rfile.read(length))
+                return self.send(snapshot())
             if not (0<length<=8192 and self.headers.get("X-QB-Loop")=="1" and self.headers.get_content_type()=="application/json"):
                 return self.send({},403)
             data=json.loads(self.rfile.read(length))
@@ -260,6 +318,8 @@ class Handler(BaseHTTPRequestHandler):
             if not self.path.startswith('/api/'):
                 return self.send({},404)
             result=change(self.path[5:],data)
+        except LoginRequired as exc:
+            return self.send({"error":str(exc),"login_required":True},400)
         except Exception as exc:
             return self.send({"error":reason(exc)},400)
         self.send(result)

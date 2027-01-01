@@ -112,7 +112,7 @@ button:hover {
 button:disabled,
 select:disabled,
 input:disabled {
-  opacity: 0.55;
+  opacity: 0.78;
   cursor: default;
 }
 :focus-visible {
@@ -227,6 +227,77 @@ circle {
   font-size: clamp(26px, 3vw, 40px);
   letter-spacing: -1px;
 }
+.ring {
+  font-variant-numeric: tabular-nums;
+}
+#arc.empty {
+  stroke-linecap: butt;
+}
+#remaining {
+  text-align: center;
+  max-width: 80%;
+  line-height: 1.4;
+  font-size: clamp(12px, 1.1vw, 13px);
+}
+.hero,
+.settings {
+  display: flex;
+  flex-direction: column;
+}
+.overview {
+  flex: 1;
+}
+#rule {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+#enable {
+  margin-top: auto;
+}
+#filter {
+  margin-bottom: 8px;
+}
+#torrent {
+  text-overflow: ellipsis;
+}
+#hint.warn,
+input[aria-invalid="true"] {
+  color: #ffbe89;
+}
+input[aria-invalid="true"] {
+  border-color: #bc764c;
+}
+.details,
+.stats > div,
+.entry span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+#name,
+#path {
+  display: block;
+  word-break: break-word;
+}
+#path {
+  max-height: 6em;
+  overflow: auto;
+}
+#mode {
+  max-width: 65%;
+}
+.badge::before {
+  flex: none;
+}
+.hero h2,
+.title h1 {
+  flex-shrink: 0;
+}
+.stats b,
+.amount strong {
+  font-variant-numeric: tabular-nums;
+}
 small,
 p,
 footer,
@@ -295,6 +366,7 @@ p {
 #events {
   max-height: 290px;
   overflow: auto;
+  overflow-anchor: none;
 }
 .entry {
   gap: 14px;
@@ -318,6 +390,7 @@ p {
   color: var(--red);
 }
 #alert,
+#notice,
 .err:not(:empty),
 #warning {
   color: #ffc69c;
@@ -327,15 +400,45 @@ p {
   border-radius: 10px;
   margin-bottom: 20px;
   font-size: 14px;
+  overflow-wrap: anywhere;
+}
+#notice {
+  background: #10342f;
+  color: #97f1d7;
+  border-color: #1f594d;
 }
 footer {
   text-align: center;
   padding: 24px;
 }
 dialog,
-#auth {
+#auth,
+#boot .card {
   width: min(430px, 94%);
   margin: auto;
+}
+dialog {
+  max-height: 92vh;
+  max-height: 92dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+body:has(dialog[open]) {
+  overflow: hidden;
+}
+dialog .bar {
+  position: sticky;
+  top: -1px;
+  background: var(--card);
+  z-index: 1;
+}
+#target {
+  max-height: 26vh;
+  overflow: auto;
+  background: var(--bg);
+  border-radius: 9px;
+  padding: 12px;
+  line-height: 1.6;
 }
 dialog::backdrop {
   background: #03080ec9;
@@ -346,9 +449,12 @@ pre {
   word-break: break-all;
   font-size: 13px;
 }
-#login {
+#login,
+#boot {
   display: grid;
+  min-height: 100vh;
   min-height: 100dvh;
+  padding: 16px 0;
   place-items: center;
   background: radial-gradient(ellipse at 50% 22%, #163b39, transparent 58%);
 }
@@ -364,6 +470,42 @@ pre {
 #suffix {
   color: var(--mint);
   letter-spacing: 2px;
+}
+#legacy {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px;
+}
+#legacy p,
+#legacy label {
+  margin: 0;
+}
+#legacy input {
+  font-size: 13px;
+  padding: 10px;
+}
+#legacy input::file-selector-button {
+  background: #24463f;
+  color: var(--mint);
+  border: 0;
+  border-radius: 6px;
+  padding: 8px;
+  margin-right: 8px;
+  cursor: pointer;
+}
+#authHint {
+  margin: 8px 0;
+}
+button:active:not(:disabled) {
+  transform: translateY(1px);
+}
+button:disabled,
+select:disabled,
+input:disabled {
+  cursor: not-allowed;
+}
+form[aria-busy="true"] > button {
+  cursor: progress;
 }
 @media (max-width: 900px) {
   .grid {
@@ -427,6 +569,36 @@ pre {
   .entry time {
     font-size: 11px;
   }
+  .entry {
+    align-items: flex-start;
+  }
+  .entry::before {
+    margin-top: 7px;
+  }
+  .entry time {
+    white-space: pre-line;
+    max-width: 62px;
+    line-height: 1.5;
+  }
+  input,
+  select {
+    font-size: 16px;
+  }
+  button {
+    min-height: 44px;
+  }
+  dialog {
+    padding: 16px;
+  }
+  .bar {
+    gap: 8px;
+  }
+  .hero h2 {
+    font-size: 16px;
+  }
+  #mode {
+    max-width: 60%;
+  }
   .logs .bar {
     flex-wrap: wrap;
   }
@@ -435,5 +607,28 @@ pre {
   }
   #auth {
     padding: 24px;
+  }
+}
+@media (max-width: 350px) {
+  .brand {
+    font-size: 17px;
+    gap: 6px;
+  }
+  nav button {
+    padding: 6px;
+    font-size: 13px;
+  }
+  .card {
+    padding: 14px;
+  }
+  .badge {
+    font-size: 11px;
+    padding: 5px 8px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #arc,
+  button {
+    transition: none;
   }
 }

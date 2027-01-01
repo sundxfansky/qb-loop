@@ -54,7 +54,9 @@ Session\PeXEnabled=false
         try:
             t=qb.wait_for(q,h,lambda row:row and row['state'] in qb.ACTIVE and row['completed']==len(block),35)
             assert t['content_path']==str(save/'demo.bin')
-            qb.backup(h).write_bytes(q.api('torrents/export?hash='+h))
+            backup = q.api('torrents/export?hash='+h) if q.can_export else blob
+            qb.verify(backup,h)
+            qb.backup(h).write_bytes(backup)
             assert qb.cycle(q,dict(t,limit=len(block)),t)
             assert q.one(h)['completed']==0
             print('Real torrent reset passed')

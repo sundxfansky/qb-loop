@@ -9,6 +9,14 @@
     <script defer src="/app.js"></script>
   </head>
   <body>
+    <section id="boot" class="center">
+      <div class="card">
+        <div class="brand"><img src="/icon.svg" alt="" />qB Loop</div>
+        <p role="status" id="bootMessage">正在连接控制台…</p>
+        <button id="retry" hidden>立即重试</button>
+        <noscript>请启用 JavaScript 后刷新页面。</noscript>
+      </div>
+    </section>
     <section id="login" hidden>
       <form id="auth" class="card">
         <div class="brand"><img src="/icon.svg" alt="" />qB Loop</div>
@@ -20,7 +28,7 @@
             required
             autocomplete="current-password"
             id="admin"
-            placeholder="ADMIN_PASSWORD"
+            placeholder="输入管理密码"
         /></label>
         <div class="err" role="alert"></div>
         <button class="primary">登录</button>
@@ -41,14 +49,21 @@
           <span id="connection" class="badge"></span>
         </div>
         <div id="alert" role="alert" hidden></div>
+        <div id="notice" role="status" hidden></div>
         <div class="grid">
           <section class="card hero">
             <div class="bar">
-              <h2>本轮进度</h2>
+              <h2 id="progressTitle">本轮进度</h2>
               <span id="mode" class="badge"></span>
             </div>
             <div class="overview">
-              <div class="ring">
+              <div
+                class="ring"
+                role="progressbar"
+                aria-label="当前下载量占重置阈值的比例"
+                aria-valuemax="100"
+                aria-valuemin="0"
+              >
                 <svg viewBox="0 0 200 200" aria-hidden="true">
                   <circle cx="100" cy="100" r="88" />
                   <circle
@@ -61,8 +76,7 @@
                   />
                 </svg>
                 <div>
-                  <b id="percent">—</b
-                  ><small>距离重置 <span id="remaining">—</span></small>
+                  <b id="percent">—</b><small id="remaining">等待选择</small>
                 </div>
               </div>
               <div class="details">
@@ -88,8 +102,16 @@
           <section class="card settings">
             <h2>循环规则</h2>
             <form id="rule">
-              <label>下载任务<select id="torrent" required></select></label>
-              <label>重置阈值</label>
+              <label for="torrent">下载任务</label>
+              <input
+                type="search"
+                id="filter"
+                placeholder="搜索任务名称或哈希"
+                aria-label="搜索任务"
+                hidden
+              />
+              <select id="torrent" required aria-describedby="hint"></select>
+              <label for="amount">重置阈值</label>
               <div class="fields">
                 <input
                   id="amount"
@@ -98,14 +120,15 @@
                   min="1"
                   max="1000000"
                   step="1"
+                  inputmode="numeric"
                   value="100"
-                  aria-label="数量"
+                  aria-describedby="hint"
                 /><select id="unit" aria-label="单位">
                   <option>GiB</option>
                   <option>GB</option>
                 </select>
               </div>
-              <p id="hint">
+              <p id="hint" role="status">
                 每 5 秒检查一次。达到阈值后，删除目标数据并重新下载。
               </p>
               <button class="primary" id="enable">检查并开启循环</button>
@@ -122,7 +145,7 @@
           <div id="events"></div>
         </section>
         <footer>
-          qB Loop &nbsp; / &nbsp;
+          qB Loop v1.0.1 &nbsp; / &nbsp;
           <a
             href="https://github.com/sundxfansky/qb-loop"
             target="_blank"
@@ -132,30 +155,43 @@
         </footer>
       </main>
     </div>
-    <dialog id="settings">
+    <dialog id="settings" aria-labelledby="settingsTitle">
       <form id="configure">
         <div class="bar">
-          <h2>连接 qBittorrent</h2>
+          <h2 id="settingsTitle">连接 qBittorrent</h2>
           <button type="button" class="close" aria-label="关闭">×</button>
         </div>
         <label
           >WebUI 地址<input
             id="url"
             type="url"
+            spellcheck="false"
             required
             placeholder="http://127.0.0.1:8080"
         /></label>
-        <p>使用容器可访问的地址。仅在 qB 允许免登录时留空用户名和密码。</p>
-        <label>用户名<input id="user" autocomplete="username" /></label>
         <label
-          >密码<input type="password" autocomplete="current-password" id="pass"
-        /></label>
-        <p>连接信息会保存在私有数据卷。修改地址后需重新选择任务。</p>
+          >qB 登录方式<select id="authMode">
+            <option value="auto">自动检测</option>
+            <option value="none">无需登录</option>
+            <option value="password">用户名和密码</option>
+          </select></label
+        >
+        <p id="authHint"></p>
+        <div id="credentials">
+          <label>用户名<input id="user" autocomplete="username" /></label>
+          <label
+            >密码<input
+              type="password"
+              autocomplete="current-password"
+              id="pass"
+          /></label>
+        </div>
+        <p>连接信息保存在私有数据卷。请仅在可信网络内使用免登录。</p>
         <div class="err" role="alert"></div>
-        <button class="primary">测试并保存</button>
+        <button class="primary" id="save">测试并保存</button>
       </form>
     </dialog>
-    <dialog id="confirmation">
+    <dialog id="confirmation" aria-labelledby="confirmTitle">
       <form id="confirm">
         <div class="bar">
           <h2 id="confirmTitle"></h2>
@@ -163,10 +199,21 @@
         </div>
         <p id="warning"></p>
         <pre id="target"></pre>
+        <section id="legacy" hidden>
+          <p id="legacyInfo"></p>
+          <label
+            >原始种子文件<input
+              type="file"
+              accept=".torrent,application/x-bittorrent"
+              id="torrentFile"
+          /></label>
+        </section>
         <label
           >输入哈希末六位 <b id="suffix"></b
           ><input
             id="code"
+            autocapitalize="none"
+            spellcheck="false"
             autocomplete="off"
             required
             minlength="6"
