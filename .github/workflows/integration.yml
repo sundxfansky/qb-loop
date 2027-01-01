@@ -8,13 +8,17 @@ permissions:
 jobs:
   integration:
     runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        distro: ["ubuntu:24.04", "debian:trixie-slim"]
+    container: ${{ matrix.distro }}
     timeout-minutes: 6
     steps:
-      - uses: actions/checkout@v6
       - name: Install qBittorrent
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends qbittorrent-nox
+          apt-get update -qq
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates python3 qbittorrent-nox
+      - uses: actions/checkout@v6
       - name: Reset a local synthetic torrent
         run: PYTHONPATH=. python3 -u tests/real_qb.py
   anonymous:
