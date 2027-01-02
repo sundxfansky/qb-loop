@@ -2,7 +2,7 @@ name: Real qB and public image check
 on:
   workflow_dispatch:
   pull_request:
-    paths: ["engine.py", "tests/real_qb.py"]
+    paths: ["engine.py", "app.py", "tests/real_qb.py"]
 permissions:
   contents: read
 jobs:
@@ -19,7 +19,7 @@ jobs:
           apt-get update -qq
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates python3 qbittorrent-nox
       - uses: actions/checkout@v6
-      - name: Reset a local synthetic torrent
+      - name: Reset three isolated tasks across two qB instances
         run: PYTHONPATH=. python3 -u tests/real_qb.py
   anonymous:
     if: github.event_name == 'workflow_dispatch'

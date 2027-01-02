@@ -176,6 +176,123 @@ nav button:hover,
 .badge.on:before {
   box-shadow: 0 0 10px #29d1a870;
 }
+.fleet {
+  margin-bottom: 20px;
+}
+.devices {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 18px;
+}
+.devices label,
+.devices button,
+#newJob {
+  margin: 0;
+  white-space: nowrap;
+}
+.devices select {
+  flex: 1;
+}
+.jobHeading {
+  margin: 14px 0 10px;
+}
+#jobStats {
+  margin-left: 6px;
+  font-size: 13px;
+  font-weight: 400;
+}
+.subtle,
+#newJob {
+  background: transparent;
+  border-color: transparent;
+  color: var(--mint);
+  padding: 6px 8px;
+}
+.subtle {
+  color: var(--muted);
+  margin-top: 10px;
+}
+#jobList {
+  display: grid;
+  gap: 7px;
+  max-height: 315px;
+  overflow-y: auto;
+}
+.job {
+  display: grid;
+  grid-template-columns:
+    minmax(0, 1fr) minmax(130px, 0.6fr) minmax(115px, 0.45fr)
+    96px;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+  background: #101720;
+  border-color: var(--line);
+  font-size: 14px;
+  font-weight: 500;
+  min-width: 0;
+}
+.job[aria-pressed="true"] {
+  background: #102b2a;
+  border-color: #297765;
+}
+.job strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.job span {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.job .jobStatus {
+  text-align: right;
+  color: var(--text);
+}
+.job .activeJob {
+  color: var(--mint);
+}
+.job .problemJob {
+  color: var(--red);
+}
+@media (max-width: 720px) {
+  .devices {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
+  }
+  .devices label {
+    grid-column: 1/-1;
+  }
+  .devices button,
+  #newJob {
+    font-size: 13px;
+    padding: 6px;
+  }
+  .jobHeading {
+    flex-wrap: wrap;
+  }
+  .job {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 5px;
+    font-size: 13px;
+    padding: 10px;
+  }
+  .job .jobStatus {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .job span:nth-child(3) {
+    text-align: right;
+  }
+  #jobStats {
+    display: block;
+    margin: 0;
+  }
+}
 .grid {
   display: grid;
   grid-template-columns: minmax(0, 1.65fr) minmax(325px, 1fr);

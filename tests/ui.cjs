@@ -35,6 +35,19 @@ const fixture = {
   pending: false,
   busy: false,
 };
+function response() {
+  const { target, rounds, busy, phase, pending, enabled, ...d } = fixture;
+  return {
+    downloaders: [
+      {
+        ...d,
+        id: "demo",
+        name: "本地测试",
+        jobs: [{ target, rounds, busy, phase, pending, enabled }],
+      },
+    ],
+  };
+}
 (async () => {
   const browser = await chromium.launch({ channel: "chrome", headless: true });
   try {
@@ -56,7 +69,7 @@ const fixture = {
             contentType: "text/html",
             body: "<h1>Bad Gateway</h1>",
           });
-        return r.fulfill({ json: fixture });
+        return r.fulfill({ json: response() });
       }
       if (resource === "/api/connect") {
         const data = r.request().postDataJSON();
@@ -70,27 +83,29 @@ const fixture = {
       }
       if (resource === "/api/backup") {
         backupCalls++;
+        assert.equal(r.request().headers()["x-downloader"], "demo");
         assert.equal(r.request().headers()["x-torrent-hash"], task.hash);
         if (backupCalls === 1)
           return r.fulfill({ status: 400, json: { error: "哈希不一致" } });
         fixture.backups = [task.hash];
-        return r.fulfill({ json: fixture });
+        return r.fulfill({ json: response() });
       }
       if (resource === "/api/enable") {
         enableCalls++;
+        assert.equal(r.request().postDataJSON().downloader, "demo");
         assert.equal(r.request().postDataJSON().max_rounds, 3);
         if (fixture.backups?.length) {
           fixture.target = { ...target, max_rounds: 3 };
           fixture.rounds = 0;
           fixture.enabled = true;
-          return r.fulfill({ json: fixture });
+          return r.fulfill({ json: response() });
         }
         await new Promise((resolve) => setTimeout(resolve, 500));
         return r.fulfill({ status: 400, json: { error: "种子备份失败" } });
       }
       if (resource === "/api/recover") {
         fixture.pending = false;
-        return r.fulfill({ json: fixture });
+        return r.fulfill({ json: response() });
       }
       assert.ok(
         ["/", "/app.js", "/style.css", "/icon.svg"].includes(resource),
@@ -160,6 +175,7 @@ const fixture = {
       "PASS startup error, retry, input validation, edits survive polling",
     );
     await p.selectOption("#torrent", task.hash);
+    await p.fill("#maxRounds", "3");
     await p.evaluate(() => (document.getElementById("events").scrollTop = 200));
     await sync();
     assert.equal(
@@ -236,6 +252,7 @@ const fixture = {
     fixture.torrents = [task];
     await sync();
     await p.selectOption("#torrent", task.hash);
+    await p.fill("#maxRounds", "3");
     fixture.connected = false;
     await sync();
     assert.equal(await p.textContent("#percent"), "—");

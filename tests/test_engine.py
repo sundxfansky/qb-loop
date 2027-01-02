@@ -19,8 +19,13 @@ class Handler(BaseHTTPRequestHandler):
             return
         if self.path=='/api/v2/app/version': out=s.version.encode()
         elif self.path=='/api/v2/torrents/export?hash='+h: out=blob
+        elif self.path.startswith('/api/v2/torrents/export?hash=') and hasattr(s,'exports'):
+            out=s.exports[self.path.split('=')[-1]]
         elif self.path.startswith('/api/v2/torrents/info'):
-            out=json.dumps(([s.t] if s.t else [])+([] if '?' in self.path else s.others)).encode()
+            rows=([s.t] if s.t else [])+s.others
+            if '?' in self.path:
+                rows=[row for row in rows if self.path.endswith('='+row['hash'])]
+            out=json.dumps(rows).encode()
         else:
             self.send_error(404)
             return

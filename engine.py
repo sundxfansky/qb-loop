@@ -91,9 +91,9 @@ def verify(blob, h):
     v2 = hashlib.sha256(info).hexdigest()
     check(h in (hashlib.sha1(info).hexdigest(), v2, v2[:40]), '备份种子与目标哈希不一致。')
 
-def backup(h):
+def backup(h, directory=None):
     check(re.fullmatch(r'[a-f0-9]{40}|[a-f0-9]{64}', h), '哈希格式错误。')
-    return ROOT/(h+'.torrent')
+    return (directory or ROOT)/(h+'.torrent')
 
 def validate(t, cfg):
     check(t and all(t.get(k)==cfg[k] for k in ('hash','save_path','content_path','total_size')), '任务缺失、路径或大小已变更。')
@@ -121,13 +121,15 @@ def stopped(t):
     return t and t['state'] in ('stoppedDL','pausedDL')
 
 ACTIVE = ('downloading','stalledDL','forcedDL','queuedDL')
-def cycle(q,cfg,t,notify=log,on_complete=None):
+def cycle(q,cfg,t,notify=log,on_complete=None,directory=None):
     h = cfg['hash']
+    path = backup(h,directory)
+    marker = path.with_suffix('.pending') if directory is not None else PENDING
     validate(t,cfg)
-    check(not PENDING.exists(),'上次重置未完成，请检查 qB。')
+    check(not marker.exists(),'上次重置未完成，请检查 qB。')
     if t['state'] not in ACTIVE or t['completed']<cfg['limit'] or t['progress']>=1:
         return False
-    blob = backup(h).read_bytes()
+    blob = path.read_bytes()
     verify(blob,h)
     unique(q,cfg)
     notify('达到阈值，正在停止下载')
@@ -145,7 +147,7 @@ def cycle(q,cfg,t,notify=log,on_complete=None):
     for k, param in (('up_limit','upLimit'), ('dl_limit','dlLimit')):
         if t.get(k,0)>0:
             opts[param] = t[k]
-    PENDING.write_text(h)
+    marker.write_text(h)
     notify('正在删除指定任务及数据')
     q.action('delete',h,deleteFiles='true')
     wait_for(q,h,lambda row:row is None)
@@ -163,6 +165,6 @@ def cycle(q,cfg,t,notify=log,on_complete=None):
         on_complete(restarted)
     else:
         notify('已重新开始下载')
-    PENDING.unlink()
+    marker.unlink()
     return True
 

@@ -81,7 +81,11 @@ function login(message = "", setup = false) {
   $("repeat").required = setup;
   $("panel").hidden = $("boot").hidden = true;
   $("login").hidden = false;
-  state = pending = lastKey = logKey = null;
+  state = dashboard = pending = lastKey = logKey = null;
+  $("downloader").replaceChildren();
+  delete $("downloader").dataset.key;
+  $("jobList").replaceChildren();
+  addingDevice = false;
   networkError = "";
   notice("");
   $("admin").focus();
@@ -97,6 +101,7 @@ async function api(path, body, signal) {
             "Content-Type": "application/x-bittorrent",
             "X-QB-Loop": "1",
             "X-Torrent-Hash": body.hash,
+            "X-Downloader": body.downloader,
           },
           body: body.file,
         }
@@ -133,7 +138,7 @@ async function api(path, body, signal) {
   }
   if (
     path !== "logout" &&
-    (!Array.isArray(data?.torrents) || !Array.isArray(data?.events))
+    (!Array.isArray(data?.downloaders) || !data.downloaders.length)
   )
     throw Error("控制台未返回有效状态。");
   return data;
@@ -330,6 +335,14 @@ function preview() {
 function options(wanted) {
   const pinned = locked() && state.target;
   let list = state.torrents.filter((t) => t.progress < 1 && t.total_size > 0);
+  if (!pinned) {
+    const reserved = new Set(
+      state.jobs
+        .filter((j) => j.enabled || j.pending || j.busy)
+        .map((j) => j.target.hash),
+    );
+    list = list.filter((t) => !reserved.has(t.hash));
+  }
   if (pinned)
     list = [state.torrents.find((t) => t.hash === pinned.hash) || pinned];
   const filter = $("filter");
@@ -344,7 +357,7 @@ function options(wanted) {
     : text
       ? "没有匹配的任务"
       : state.connected
-        ? "没有未完成的任务"
+        ? "没有可添加的下载任务"
         : "请先连接 qB";
   const key = JSON.stringify([
     label,
@@ -402,7 +415,7 @@ function renderLogs() {
         second: "2-digit",
         hour12: false,
       });
-      msg.textContent = e.text;
+      msg.textContent = (e.hash ? "[" + e.hash.slice(-6) + "] " : "") + e.text;
       row.append(stamp, msg);
       return row;
     }),
@@ -411,12 +424,186 @@ function renderLogs() {
   if (offset > 0) box.scrollTop = offset + box.scrollHeight - height;
 }
 
-function render(s) {
+let dashboard,
+  addingDevice = false;
+const inUse = (d) => d.jobs.some((j) => j.enabled || j.busy || j.pending);
+const deviceLocked = () => !addingDevice && inUse(state);
+const jobCount = (d) => d.jobs.filter((j) => j.enabled).length;
+
+// Keep selection private to each browser. No request changes another user's view.
+function showDashboard(
+  data,
+  id = state?.id,
+  hash = state?.jobId,
+  reset = false,
+) {
+  dashboard = data;
+  const d =
+    data.downloaders.find((item) => item.id === id) || data.downloaders[0];
+  if (id !== d.id || hash == null) hash = d.jobs[0]?.target.hash || "";
+  const job = d.jobs.find((j) => j.target.hash === hash);
+  const next = {
+    ...d,
+    enabled: false,
+    pending: false,
+    busy: false,
+    phase: "",
+    target: null,
+    rounds: 0,
+    ...job,
+    jobId: job?.target.hash || "",
+    error: d.error || job?.error || "",
+  };
+  render(next, reset);
+}
+
+function switchJob(hash) {
+  if (working) return;
+  notice("");
+  showDashboard(dashboard, state.id, hash, true);
+}
+
+function renderFleet() {
+  const select = $("downloader");
+  const labels = dashboard.downloaders.map((d) => [
+    d.id,
+    d.name +
+      " · " +
+      (d.connected ? "在线" : "未连接") +
+      " · " +
+      jobCount(d) +
+      " 个已开启" +
+      (d.jobs.some((j) => j.pending && !j.busy) ? " · 待检查" : ""),
+  ]);
+  const key = JSON.stringify(labels);
+  if (select.dataset.key !== key) {
+    select.replaceChildren(...labels.map(([id, text]) => new Option(text, id)));
+    select.dataset.key = key;
+  }
+  select.value = state.id;
+  for (const id of ["downloader", "addDevice", "newJob", "forget"])
+    $(id).disabled = working;
+  $("newJob").hidden = !state.jobs.length;
+  $("forget").hidden = !state.jobId || locked();
+  $("emptyJobs").hidden = !!state.jobs.length;
+  put("jobStats", jobCount(state) + " / " + state.jobs.length + " 已开启");
+  const list = $("jobList");
+  const rows = new Map(state.torrents.map((t) => [t.hash, t]));
+  const names = new Set(),
+    duplicates = new Set();
+  for (const { target } of state.jobs) {
+    if (names.has(target.name)) duplicates.add(target.name);
+    names.add(target.name);
+  }
+  const saved = new Map([...list.children].map((b) => [b.dataset.hash, b]));
+  for (const j of state.jobs) {
+    const t = j.target,
+      h = t.hash,
+      row = rows.get(h);
+    let b = saved.get(h);
+    if (!b) {
+      b = document.createElement("button");
+      b.className = "job";
+      b.dataset.hash = h;
+      b.append(
+        ...["strong", "span", "span", "span"].map((tag) =>
+          document.createElement(tag),
+        ),
+      );
+      b.onclick = () => switchJob(h);
+      list.append(b);
+    }
+    saved.delete(h);
+    b.setAttribute("aria-pressed", String(state.jobId === h));
+    b.disabled = working;
+    const [name, progress, rounds, status] = b.children;
+    name.textContent =
+      (duplicates.has(t.name) ? h.slice(-6) + " · " : "") + t.name;
+    b.title = t.name + " · " + h.slice(-6) + " · " + t.content_path;
+    progress.textContent =
+      (state.connected && !networkError && !j.pending && !j.busy
+        ? size(row?.completed, t.unit)
+        : "—") +
+      " / " +
+      t.amount +
+      " " +
+      t.unit;
+    rounds.textContent = j.rounds + " / " + (t.max_rounds || "不限") + " 轮";
+    status.className =
+      "jobStatus " +
+      (j.busy
+        ? "activeJob"
+        : j.pending || j.error
+          ? "problemJob"
+          : j.enabled
+            ? "activeJob"
+            : "");
+    status.textContent = j.busy
+      ? "重置中"
+      : j.pending
+        ? "待检查"
+        : j.error
+          ? "异常"
+          : j.enabled
+            ? !state.connected || networkError
+              ? "等待重连"
+              : row?.progress >= 1
+                ? "已完成"
+                : active.has(row?.state)
+                  ? "运行中"
+                  : "等待下载"
+            : t.max_rounds && j.rounds >= t.max_rounds
+              ? "已达上限"
+              : "已关闭";
+  }
+  saved.forEach((b) => b.remove());
+}
+
+$("downloader").onchange = () => {
+  notice("");
+  showDashboard(dashboard, $("downloader").value, null, true);
+};
+$("newJob").onclick = () => {
+  switchJob("");
+  $("torrent").focus();
+  $("rule").scrollIntoView({ block: "nearest" });
+};
+$("forget").onclick = () => {
+  if (
+    !locked() &&
+    state.target &&
+    window.confirm(
+      "移除「" +
+        state.target.name +
+        "」的循环规则和计数？qB 中的下载与种子备份会保留。",
+    )
+  )
+    post("forget", { downloader: state.id, hash: state.target.hash });
+};
+$("remove").onclick = () => {
+  if (
+    !addingDevice &&
+    !state.jobs.length &&
+    window.confirm(
+      "移除下载器「" + state.name + "」的连接信息？不会修改 qB 中的任务。",
+    )
+  )
+    post("remove", { downloader: state.id }, $("configure"));
+};
+
+function render(s, reset = false) {
   const prev = state;
-  const changed = !prev || prev.url !== s.url || prev.username !== s.username;
+  const changed =
+    reset ||
+    !prev ||
+    prev.id !== s.id ||
+    prev.jobId !== s.jobId ||
+    prev.url !== s.url ||
+    prev.username !== s.username;
   const wasLocked = prev && locked();
   let wanted = $("torrent").value;
   state = s;
+  renderFleet();
   $("boot").hidden = $("login").hidden = true;
   $("panel").hidden = false;
   if (changed || locked() || wasLocked) {
@@ -463,7 +650,7 @@ function render(s) {
   $("open").disabled = working;
   $("editPassword").disabled = working;
   $("logout").disabled = working;
-  $("open").title = locked() ? "关闭循环并处理未完成的重置后可修改连接" : "";
+  $("open").title = inUse(s) ? "关闭循环并处理未完成的重置后可修改连接" : "";
   $("disable").hidden = !s.enabled;
   $("disable").disabled = s.busy || working;
   $("enable").hidden = s.enabled || s.pending;
@@ -488,7 +675,11 @@ function render(s) {
       notice("任务或连接状态已变化，请重新核对后再确认。");
     }
   }
-  if ($("settings").open && (locked() !== wasLocked || changed)) {
+  if (
+    $("settings").open &&
+    (prev?.id !== s.id ||
+      (!addingDevice && (inUse(prev) !== inUse(s) || prev.url !== s.url)))
+  ) {
     $("settings").close();
     notice("连接或循环状态已变化，请重新检查设置。");
   }
@@ -529,7 +720,7 @@ async function sync() {
       return;
     }
     networkError = "";
-    render(data);
+    showDashboard(data);
   } catch (e) {
     if (token === generation) showFailure(errorText(e));
   } finally {
@@ -551,6 +742,8 @@ function busy(form, on, action) {
         password: "正在保存…",
         connect: "正在连接…",
         disable: "正在关闭…",
+        forget: "正在移除…",
+        remove: "正在移除…",
         enable: "正在校验并备份…",
         recover: "正在确认…",
         logout: "正在退出…",
@@ -561,7 +754,7 @@ function busy(form, on, action) {
   if (form) {
     form.setAttribute("aria-busy", String(on));
     form
-      .querySelectorAll("input,select,.close")
+      .querySelectorAll("input,select,.close,#remove")
       .forEach((el) => (el.disabled = on));
   }
   if (state) render(state);
@@ -592,7 +785,13 @@ async function post(action, body, form) {
       if (!file.size || file.size > 32 * 1024 * 1024)
         throw Error("请选择不超过 32 MiB 的 .torrent 文件。");
       put("apply", "正在上传并校验…");
-      if (!(await api("backup", { hash: body.hash, file }, request.signal))) {
+      if (
+        !(await api(
+          "backup",
+          { hash: body.hash, downloader: body.downloader, file },
+          request.signal,
+        ))
+      ) {
         login("登录已过期，请重新登录。");
         return;
       }
@@ -632,20 +831,28 @@ async function post(action, body, form) {
   form?.closest("dialog")?.close();
   $("admin").value = $("repeat").value = $("pass").value = "";
   networkError = "";
-  render(data);
+  if (action === "connect") showDashboard(data, data.selected_id, null, true);
+  else if (action === "enable")
+    showDashboard(data, body.downloader, body.hash, true);
+  else if (action === "forget" || action === "remove")
+    showDashboard(data, state.id, null, true);
+  else showDashboard(data);
+  if (action === "forget") notice("已移除规则，qB 中的任务保持原状。");
+  if (action === "remove") notice("已移除下载器。");
   if (
     (action === "login" || action === "setup") &&
-    !data.connected &&
-    !locked() &&
-    !data.has_password
+    !state.connected &&
+    !inUse(state) &&
+    dashboard.downloaders.length === 1 &&
+    !state.has_password
   )
     $("open").click();
   if (action === "password") notice("管理密码已修改，其他设备已退出。");
   if (action === "connect")
     notice(
-      (data.username ? "密码登录" : "免登录") +
+      (state.username ? "密码登录" : "免登录") +
         "连接成功，已读取 " +
-        data.torrents.length +
+        state.torrents.length +
         " 个任务。",
     );
   if (action === "disable") notice("已关闭循环，qB 任务保持原状。");
@@ -685,15 +892,16 @@ $("changePassword").onsubmit = (e) => {
   );
 };
 $("logout").onclick = () => post("logout", {});
-$("disable").onclick = () => post("disable", {});
+$("disable").onclick = () =>
+  post("disable", { downloader: state.id, hash: state.jobId });
 function authMode() {
   const mode = $("authMode").value;
   $("credentials").hidden = mode !== "password";
   $("user").required = mode === "password";
   put(
     "authHint",
-    locked()
-      ? "关闭循环并完成重置检查后可编辑连接。"
+    deviceLocked()
+      ? "关闭该下载器的所有循环并完成检查后可编辑连接。"
       : mode === "none"
         ? "仅使用 qB WebUI 地址连接，不发送账号密码。"
         : mode === "auto"
@@ -702,34 +910,47 @@ function authMode() {
   );
 }
 $("authMode").onchange = authMode;
-$("open").onclick = () => {
+$("open").onclick = () => openDevice(false);
+$("addDevice").onclick = () => openDevice(true);
+function openDevice(create) {
   if (working) return;
-  $("url").value = state.url;
-  $("user").value = state.username || "admin";
-  $("authMode").value = state.has_password
-    ? "password"
-    : state.connected && !state.username
-      ? "none"
-      : "auto";
+  addingDevice = create;
+  put("settingsTitle", create ? "添加下载器" : "连接设置");
+  $("remove").hidden =
+    create || dashboard.downloaders.length < 2 || state.jobs.length > 0;
+  $("deviceName").value = create ? "" : state.name;
+  $("url").value = create ? "" : state.url;
+  $("user").value = create ? "admin" : state.username || "admin";
+  $("authMode").value = create
+    ? "auto"
+    : state.has_password
+      ? "password"
+      : state.connected && !state.username
+        ? "none"
+        : "auto";
   $("configure")
     .querySelectorAll("input,select")
-    .forEach((el) => (el.disabled = locked()));
-  $("save").hidden = locked();
+    .forEach((el) => (el.disabled = deviceLocked()));
+  $("save").hidden = deviceLocked();
   authMode();
   $("pass").value = "";
-  $("pass").placeholder = state.has_password
-    ? "地址和用户名不变时留空沿用原密码"
-    : "WebUI 密码";
+  $("pass").placeholder =
+    !create && state.has_password
+      ? "地址和用户名不变时留空沿用原密码"
+      : "WebUI 密码";
   $("configure").querySelector(".err").textContent = "";
   $("settings").showModal();
-};
+}
 $("configure").onsubmit = (e) => {
   e.preventDefault();
-  if (!state || locked()) return;
+  if (!state || deviceLocked()) return;
   const passwordMode = $("authMode").value === "password";
   post(
     "connect",
     {
+      downloader: state.id,
+      create: addingDevice,
+      name: $("deviceName").value,
       url: $("url").value,
       auth_mode: $("authMode").value,
       username: passwordMode ? $("user").value : "",
@@ -740,6 +961,24 @@ $("configure").onsubmit = (e) => {
 };
 for (const id of ["torrent", "unit", "amount", "maxRounds", "filter"])
   $(id).oninput = () => {
+    if (id === "torrent") {
+      const choice = $("torrent").value;
+      const next = state.jobs.find((j) => j.target.hash === choice);
+      if (next && state.jobId !== choice) {
+        switchJob(choice);
+        return;
+      }
+      if (!next && state.jobId) {
+        state = {
+          ...state,
+          jobId: "",
+          target: null,
+          rounds: 0,
+          error: dashboard.downloaders.find((d) => d.id === state.id).error,
+        };
+        renderFleet();
+      }
+    }
     if (id === "filter" || id === "torrent") options($("torrent").value);
     preview();
   };
@@ -761,6 +1000,7 @@ function confirmTarget(recovery) {
   pending = {
     action: recovery ? "recover" : "enable",
     data: {
+      downloader: state.id,
       hash: t.hash,
       amount,
       max_rounds: maximum,
@@ -784,7 +1024,13 @@ function confirmTarget(recovery) {
   );
   put(
     "target",
-    [t.name, size(t.total_size, unit), t.content_path, t.hash].join("\n"),
+    [
+      state.name + " · " + state.url,
+      t.name,
+      size(t.total_size, unit),
+      t.content_path,
+      t.hash,
+    ].join("\n"),
   );
   put("suffix", t.hash.slice(-6));
   const needsFile = !recovery && state.can_export === false;

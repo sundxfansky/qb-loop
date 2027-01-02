@@ -23,6 +23,7 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/ui" --ignore-scripts --no-audit --no-fund playwright-core@1.66.1
           export NODE_PATH="$RUNNER_TEMP/ui/node_modules"
           node tests/ui.cjs
+          PYTHONPATH=. python3 tests/fleet_ui.py
           docker compose config --quiet
           docker build -t qb-loop:test .
           docker run -d --name smoke -p 127.0.0.1:18787:8787 --read-only --cap-drop ALL qb-loop:test

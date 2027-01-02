@@ -57,6 +57,21 @@
           <h1>循环下载</h1>
           <span id="connection" class="badge"></span>
         </div>
+        <section class="card fleet" aria-label="下载器与循环任务">
+          <div class="devices">
+            <label for="downloader">下载器</label>
+            <select id="downloader"></select>
+            <button id="addDevice">＋ 添加下载器</button>
+          </div>
+          <div class="bar jobHeading">
+            <h2>循环任务 <small id="jobStats"></small></h2>
+            <button id="newJob">＋ 新建循环</button>
+          </div>
+          <div id="jobList" aria-label="已保存的循环"></div>
+          <small id="emptyJobs"
+            >选择下方的下载任务，设置并开启第一个循环。</small
+          >
+        </section>
         <div id="alert" role="alert" hidden></div>
         <div id="notice" role="status" hidden></div>
         <div class="grid">
@@ -157,6 +172,7 @@
             </form>
             <button id="disable" class="stop" hidden>关闭循环</button>
             <button id="recover" hidden>确认已人工检查</button>
+            <button id="forget" class="subtle" hidden>移除此规则</button>
           </section>
         </div>
         <section class="card logs">
@@ -167,7 +183,7 @@
           <div id="events"></div>
         </section>
         <footer>
-          qB Loop v1.0.3 &nbsp; / &nbsp;
+          qB Loop v1.1.0 &nbsp; / &nbsp;
           <a
             href="https://github.com/sundxfansky/qb-loop"
             target="_blank"
@@ -218,6 +234,13 @@
           <button type="button" class="close" aria-label="关闭">×</button>
         </div>
         <label
+          >下载器名称<input
+            id="deviceName"
+            maxlength="60"
+            placeholder="例如 家用 NAS"
+            required
+        /></label>
+        <label
           >WebUI 地址<input
             id="url"
             type="url"
@@ -245,6 +268,9 @@
         <p>连接信息保存在私有数据卷。请仅在可信网络内使用免登录。</p>
         <div class="err" role="alert"></div>
         <button class="primary" id="save">测试并保存</button>
+        <button type="button" id="remove" class="subtle" hidden>
+          移除下载器
+        </button>
       </form>
     </dialog>
     <dialog id="confirmation" aria-labelledby="confirmTitle">
