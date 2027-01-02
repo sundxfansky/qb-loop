@@ -8,6 +8,7 @@ import tempfile
 import time
 
 import engine as qb
+import app
 
 def run(root):
     with socket.socket() as sock:
@@ -57,9 +58,16 @@ Session\PeXEnabled=false
             backup = q.api('torrents/export?hash='+h) if q.can_export else blob
             qb.verify(backup,h)
             qb.backup(h).write_bytes(backup)
-            assert qb.cycle(q,dict(t,limit=len(block)),t)
+            qb.CFG=root/'settings.json'
+            app.client=q
+            app.cfg.update(url=q.url,username='',password='',target=dict(t,limit=len(block),max_rounds=1),
+                           enabled=True,rounds=0)
+            assert app.poll()==1
+            assert app.cfg['rounds']==1 and not app.cfg['enabled']
+            assert not qb.PENDING.exists()
+            assert app.poll()==5
             assert q.one(h)['completed']==0
-            print('Real torrent reset passed')
+            print('Real torrent reset passed, stopped at one round')
         except Exception:
             print('Current qB task:',q.one(h))
             raise

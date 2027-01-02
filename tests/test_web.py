@@ -153,6 +153,82 @@ class Dashboard(unittest.TestCase):
         with self.assertRaises(urllib.error.HTTPError):
             self.api("state")
 
+    def start_rule(self,maximum):
+        self.api("login",dict(password=app.ADMIN))
+        self.api("connect",self.settings)
+        body=dict(fake.base,amount=100,unit="GB",confirm=fake.h[-6:],max_rounds=maximum)
+        self.api("enable",body)
+        return body
+
+    def hit_threshold(self):
+        self.server.t["completed"]=100*10**9
+        with patch("engine.time.sleep"):
+            app.poll()
+        return self.api("state")
+
+    def test_round_limit(self):
+        body=self.start_rule(2)
+        self.assertEqual(self.api("state")["target"]["max_rounds"],2)
+        app.poll()
+        self.assertEqual(app.cfg["rounds"],0)
+        first=self.hit_threshold()
+        self.assertTrue(first["enabled"])
+        self.assertEqual(first["rounds"],1)
+        self.api("disable",{})
+        self.assertEqual(self.api("enable",body)["rounds"],1)
+        app.cfg=json.loads(app.qb.CFG.read_text(encoding="utf8"))
+        app.client=None
+        final=self.hit_threshold()
+        self.assertFalse(final["enabled"])
+        self.assertFalse(final["pending"])
+        self.assertEqual(final["rounds"],2)
+        self.assertEqual(final["torrents"][0]["completed"],0)
+        self.assertIn("已达最大轮次",final["events"][0]["text"])
+        saved=json.loads(app.qb.CFG.read_text(encoding="utf8"))
+        self.assertFalse(saved["enabled"])
+        self.assertEqual(saved["rounds"],2)
+        self.hit_threshold()
+        app.cfg=dict(saved,enabled=True)
+        self.assertFalse(self.hit_threshold()["enabled"])
+        self.assertEqual(self.server.calls,['stop','delete','add','start']*2)
+        self.assertEqual(self.api("enable",body)["rounds"],0)
+        self.assertTrue(self.hit_threshold()["enabled"])
+
+    def test_limit_validation_and_legacy(self):
+        body=self.start_rule(0)
+        self.assertTrue(self.hit_threshold()["enabled"])
+        self.api("disable",{})
+        del app.cfg["target"]["max_rounds"]
+        for bad in (-1,False,1.5,None,"3",1000001):
+            with self.assertRaises(urllib.error.HTTPError):
+                self.api("enable",dict(body,max_rounds=bad))
+        self.assertEqual(self.api("enable",body)["rounds"],1)
+        self.api("disable",{})
+        self.assertEqual(self.api("enable",dict(body,max_rounds=1))["rounds"],0)
+        self.assertFalse(self.hit_threshold()["enabled"])
+        self.assertEqual(self.server.calls.count("delete"),2)
+
+    def test_failed_reset_does_not_count(self):
+        self.start_rule(1)
+        self.server.fail=True
+        state=self.hit_threshold()
+        self.assertTrue(state["pending"])
+        self.assertFalse(state["enabled"])
+        self.assertEqual(state["rounds"],0)
+
+    def test_counter_saved_before_recovery_marker_removed(self):
+        self.start_rule(1)
+        persist=app.persist
+        def fail_final_write():
+            if app.cfg["rounds"] and app.cfg["events"][0]["level"]=="ok":
+                raise OSError("write failure")
+            persist()
+        with patch("app.persist",side_effect=fail_final_write):
+            state=self.hit_threshold()
+        self.assertFalse(state["enabled"])
+        self.assertTrue(state["pending"])
+        self.assertEqual(self.server.calls.count("delete"),1)
+
     def test_enable(self):
         self.api("login",dict(password=app.ADMIN))
         self.api("connect",self.settings)

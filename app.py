@@ -147,9 +147,29 @@ def phase(text):
         status["phase"]=text
         event(text)
 
+def round_limit_reached():
+    maximum=(cfg["target"] or {}).get("max_rounds",0)
+    check(type(maximum) is int and 0<=maximum<=1000000,"最大轮次设置无效。")
+    return maximum>0 and cfg["rounds"]>=maximum
+
+def finish_round(restarted):
+    with LOCK:
+        cfg["rounds"]+=1
+        row=rows_for_ui([restarted])[0]
+        status["torrents"]=[row if t["hash"]==row["hash"] else t for t in status["torrents"]]
+        status["sampled"]=int(time.time())
+        message=f"第 {cfg['rounds']} 轮重置完成，已重新开始下载。"
+        if round_limit_reached():
+            cfg["enabled"]=False
+            message+="已达最大轮次，循环已关闭。"
+        event(message,"ok")
+
 def poll():
     global client
     with LOCK:
+        if cfg["enabled"] and round_limit_reached():
+            cfg["enabled"]=False
+            event("已达最大轮次，循环已关闭。","ok")
         if not cfg['password'] and cfg['username'] and not client:
             status.update(error='请先连接 qBittorrent WebUI。')
             return 30
@@ -177,12 +197,7 @@ def poll():
             status.update(connected=False,error=reason(exc))
         return 30
     try:
-        if qb.cycle(local,target,t,phase):
-            with LOCK:
-                cfg["rounds"]+=1
-                # Don't present the pre-reset sample as the new round.
-                status["torrents"]=[row for row in status["torrents"] if row['hash']!=target['hash']]
-                event(f"第 {cfg['rounds']} 轮重置完成","ok")
+        if qb.cycle(local,target,t,phase,on_complete=finish_round):
             return 1
     except Exception as exc:
         with LOCK:
@@ -245,10 +260,15 @@ def change(action,data):
             unit=data['unit']
             limit=data['amount']
             check(type(limit) is int and 1<=limit<=1000000 and unit in ('GB','GiB'),'请输入 1 到 1,000,000 之间的整数阈值。')
+            previous=cfg['target'] or {}
+            check('max_rounds' in data or not previous.get('max_rounds'),'请刷新页面并确认最大轮次。')
+            maximum=data.get('max_rounds',0)
+            check(type(maximum) is int and 0<=maximum<=1000000,'最大轮次必须是 0 到 1,000,000 之间的整数。')
             t=client.one(h)
             check(t and t['progress']<1 and t['content_path']==data['content_path'] and t['total_size']==data['total_size'],'任务已变化或完成，请重新选择。')
             target={k:t[k] for k in ('hash','name','content_path','save_path','total_size')}
             target.update(download_path=t.get('download_path',''),limit=limit*(qb.G if unit=='GiB' else 10**9),unit=unit,amount=limit)
+            target['max_rounds']=maximum
             qb.validate(t,target)
             qb.unique(client,target)
             if client.can_export:
@@ -256,11 +276,14 @@ def change(action,data):
             else:
                 check(path.is_file(),'该版本无法导出种子，请先提供原始 .torrent 文件。')
                 qb.verify(path.read_bytes(),h)
-            if cfg['target']!=target:
+            same_rule=(all(previous.get(k)==target[k] for k in ('hash','content_path','limit'))
+                       and previous.get('max_rounds',0)==maximum)
+            if not same_rule or round_limit_reached():
                 cfg['rounds']=0
             cfg.update(target=target,enabled=True)
             try:
-                event(f"已备份种子并开启循环，阈值 {limit} {unit}","ok")
+                rounds=f"最多 {maximum} 轮" if maximum else "不限轮次"
+                event(f"已备份种子并开启循环，阈值 {limit} {unit}，{rounds}","ok")
             except Exception:
                 cfg['enabled']=False
                 raise

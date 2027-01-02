@@ -121,7 +121,7 @@ def stopped(t):
     return t and t['state'] in ('stoppedDL','pausedDL')
 
 ACTIVE = ('downloading','stalledDL','forcedDL','queuedDL')
-def cycle(q,cfg,t,notify=log):
+def cycle(q,cfg,t,notify=log,on_complete=None):
     h = cfg['hash']
     validate(t,cfg)
     check(not PENDING.exists(),'上次重置未完成，请检查 qB。')
@@ -157,8 +157,12 @@ def cycle(q,cfg,t,notify=log):
     validate(t,cfg)
     check(t['completed']==0,'重新添加后仍有数据，请检查回收站、磁盘和删除权限。')
     q.action(q.start,h)
-    wait_for(q,h,lambda row:row and row['state'] in ACTIVE)
+    restarted = wait_for(q,h,lambda row:row and row['state'] in ACTIVE)
+    # Keep the recovery marker until the monitor has persisted the new count.
+    if on_complete:
+        on_complete(restarted)
+    else:
+        notify('已重新开始下载')
     PENDING.unlink()
-    notify('已重新开始下载')
     return True
 

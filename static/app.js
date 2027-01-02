@@ -144,6 +144,8 @@ function errorText(e) {
   return e.message;
 }
 function rule() {
+  const rounds = $("maxRounds");
+  const maximum = rounds.value === "" ? 0 : rounds.valueAsNumber;
   const unit = $("unit").value,
     amount = $("amount").valueAsNumber;
   const valid =
@@ -154,13 +156,26 @@ function rule() {
   return {
     unit,
     amount,
+    maximum:
+      rounds.validity.valid && Number.isInteger(maximum) ? maximum : null,
     limit: valid ? amount * (unit === "GB" ? 1e9 : 2 ** 30) : null,
   };
 }
-function invalid(t, limit) {
+function roundsFor(t, limit, maximum) {
+  const target = state.target;
+  return t &&
+    target?.hash === t.hash &&
+    target.limit === limit &&
+    target.content_path === t.content_path &&
+    (target.max_rounds ?? 0) === maximum
+    ? state.rounds
+    : 0;
+}
+function invalid(t, { limit, maximum }) {
   if (networkError) return "状态同步失败，恢复连接后才能开启。";
   if (!state.connected) return "请先在「连接设置」中连接 qBittorrent。";
   if (!limit) return "重置阈值必须是 1 到 1,000,000 之间的整数。";
+  if (maximum === null) return "最大轮次必须是 0 到 1,000,000 之间的整数。";
   if (!t)
     return $("filter").value
       ? "请从匹配结果中选择任务。"
@@ -187,7 +202,8 @@ function preview() {
   const t = selected(),
     fallback = locked() ? state.target : null,
     info = t || fallback;
-  const { unit, amount, limit } = rule();
+  const settings = rule();
+  const { unit, amount, limit, maximum } = settings;
   const live = state.connected && !networkError;
   const done =
     live &&
@@ -227,9 +243,15 @@ function preview() {
   );
   put("completed", size(done, unit));
   put("threshold", limit ? amount + " " + unit : "—");
-  const same =
-    info && state.target?.hash === info.hash && state.target?.limit === limit;
-  put("rounds", same ? state.rounds : 0);
+  const count = roundsFor(info, limit, maximum);
+  const finished = maximum > 0 && count >= maximum;
+  if (!locked() && !networkError)
+    put("mode", finished ? "已达最大轮次" : "循环已关闭");
+  put(
+    "rounds",
+    maximum === null ? "—" : maximum ? count + " / " + maximum : count,
+  );
+  $("maxRounds").setAttribute("aria-invalid", String(maximum === null));
   put(
     "speed",
     done != null && Number.isFinite(t.dlspeed) && t.dlspeed >= 0
@@ -258,7 +280,7 @@ function preview() {
           size(info.total_size, unit)
       : "",
   );
-  const error = invalid(t, limit);
+  const error = invalid(t, settings);
   $("enable").disabled = working || locked() || !!error;
   $("amount").setAttribute(
     "aria-invalid",
@@ -274,7 +296,9 @@ function preview() {
         ? "任务已完成，不会触发重置。请关闭循环后更换任务。"
         : !active.has(t?.state)
           ? "任务未处于下载状态，恢复下载后才会检查阈值。"
-          : "每 5 秒检查一次。关闭循环后，qB 中的下载会继续。";
+          : maximum
+            ? "每 5 秒检查一次。"
+            : "每 5 秒检查一次。关闭循环后，qB 中的下载会继续。";
   } else if (!error) {
     hint = !active.has(t.state)
       ? "此任务未在下载。恢复下载后，已达到阈值的任务会立即重置。"
@@ -289,6 +313,14 @@ function preview() {
     !state.backups?.includes(t.hash)
   )
     hint = "当前版本需要原始 .torrent 文件，点击下一步选择并校验。" + hint;
+  if (maximum && !state.pending && !state.busy && !error) {
+    hint =
+      (finished
+        ? "已达最大轮次，循环已关闭。再次开启将从 0 计数。"
+        : "还可重置 " +
+          (maximum - count) +
+          " 次，之后自动关闭循环，qB 继续下载。") + hint;
+  }
   put("hint", hint);
   $("hint").classList.toggle(
     "warn",
@@ -391,6 +423,7 @@ function render(s) {
     $("filter").value = "";
     wanted = s.target?.hash || "";
     $("amount").value = s.target?.amount ?? 100;
+    $("maxRounds").value = s.target?.max_rounds || "";
     $("unit").value = s.target?.unit || "GiB";
   }
   options(wanted);
@@ -425,7 +458,7 @@ function render(s) {
       : s.error);
   $("alert").hidden = !alert;
   put("alert", alert || "");
-  for (const id of ["amount", "unit", "filter"])
+  for (const id of ["amount", "unit", "maxRounds", "filter"])
     $(id).disabled = working || locked();
   $("open").disabled = working;
   $("editPassword").disabled = working;
@@ -445,7 +478,7 @@ function render(s) {
       (action === "recover"
         ? !s.pending || s.busy || data.hash !== s.target?.hash
         : locked() ||
-          !!invalid(t, rule().limit) ||
+          !!invalid(t, rule()) ||
           data.hash !== t?.hash ||
           data.content_path !== t?.content_path ||
           data.total_size !== t?.total_size);
@@ -705,7 +738,7 @@ $("configure").onsubmit = (e) => {
     e.currentTarget,
   );
 };
-for (const id of ["torrent", "unit", "amount", "filter"])
+for (const id of ["torrent", "unit", "amount", "maxRounds", "filter"])
   $(id).oninput = () => {
     if (id === "filter" || id === "torrent") options($("torrent").value);
     preview();
@@ -713,13 +746,24 @@ for (const id of ["torrent", "unit", "amount", "filter"])
 function confirmTarget(recovery) {
   if (working || networkError) return;
   const t = recovery ? state.target : selected();
-  const { unit, amount, limit } = rule();
-  if (!t || (!recovery && (locked() || invalid(t, limit)))) return;
+  const settings = rule();
+  const { unit, amount, limit, maximum } = settings;
+  if (!t || (!recovery && (locked() || invalid(t, settings)))) return;
+  const count = roundsFor(t, limit, maximum);
+  const summary = maximum
+    ? (count >= maximum ? "上次已达上限，本次从 0 计数。" : "") +
+      "最多 " +
+      maximum +
+      " 轮，本次还可重置 " +
+      (count >= maximum ? maximum : maximum - count) +
+      " 次。达到上限后关闭循环，qB 继续下载。"
+    : "不限轮次，直到手动关闭循环。";
   pending = {
     action: recovery ? "recover" : "enable",
     data: {
       hash: t.hash,
       amount,
+      max_rounds: maximum,
       unit,
       content_path: t.content_path,
       total_size: t.total_size,
@@ -734,7 +778,9 @@ function confirmTarget(recovery) {
           amount +
           " " +
           unit +
-          "，将删除此任务及其数据，再从头下载。已达阈值的活动任务会立即触发。请确认路径独立，重新添加会重置部分任务设置。",
+          "，将删除此任务及其数据，再从头下载。" +
+          summary +
+          "已达阈值的活动任务会立即触发。请确认路径独立，重新添加会重置部分任务设置。",
   );
   put(
     "target",

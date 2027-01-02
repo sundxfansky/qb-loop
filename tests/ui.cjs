@@ -78,7 +78,10 @@ const fixture = {
       }
       if (resource === "/api/enable") {
         enableCalls++;
+        assert.equal(r.request().postDataJSON().max_rounds, 3);
         if (fixture.backups?.length) {
+          fixture.target = { ...target, max_rounds: 3 };
+          fixture.rounds = 0;
           fixture.enabled = true;
           return r.fulfill({ json: fixture });
         }
@@ -128,6 +131,17 @@ const fixture = {
     await p.waitForSelector("#panel");
     assert.equal(await p.inputValue("#torrent"), task.hash);
     assert.equal(await p.textContent("#percent"), "40%");
+    assert.equal(await p.inputValue("#maxRounds"), "");
+    assert.equal(await p.textContent("#rounds"), "4");
+    for (const val of ["-1", "1.5", "1000001"]) {
+      await p.fill("#maxRounds", val);
+      assert.ok(await p.isDisabled("#enable"));
+      assert.match(await p.textContent("#hint"), /最大轮次/);
+    }
+    await p.fill("#maxRounds", "0");
+    assert.equal(await p.textContent("#rounds"), "4");
+    await p.fill("#maxRounds", "3");
+    assert.equal(await p.textContent("#rounds"), "0 / 3");
     for (const val of ["-50", "", "0", "1.5", "1000001"]) {
       await p.fill("#amount", val);
       assert.equal(await p.textContent("#percent"), "—");
@@ -139,6 +153,7 @@ const fixture = {
     await p.selectOption("#unit", "GB");
     await sync();
     assert.equal(await p.inputValue("#amount"), "88");
+    assert.equal(await p.inputValue("#maxRounds"), "3");
     assert.equal(await p.inputValue("#unit"), "GB");
     assert.equal(await p.inputValue("#torrent"), "");
     console.log(
@@ -165,6 +180,7 @@ const fixture = {
     await p.setViewportSize({ width: 320, height: 480 });
     await p.click("#enable");
     await p.waitForSelector("#confirmation");
+    assert.match(await p.textContent("#warning"), /最多 3 轮/);
     assert.equal(
       await p.evaluate(() => {
         const d = document.querySelector("#confirmation");
@@ -265,20 +281,32 @@ const fixture = {
       }
     }
     await p.waitForSelector("#disable");
+    assert.ok(await p.isDisabled("#maxRounds"));
+    fixture.rounds = 2;
+    await sync();
+    assert.equal(await p.textContent("#rounds"), "2 / 3");
+    assert.match(await p.textContent("#hint"), /还可重置 1 次/);
     assert.equal(backupCalls, 2);
     assert.equal(enableCalls, 2);
     await p.click("#open");
     assert.ok(await p.isDisabled("#authMode"));
     await p.click("#settings .close");
     fixture.enabled = false;
+    fixture.rounds = 3;
     await sync();
+    assert.equal(await p.textContent("#mode"), "已达最大轮次");
+    assert.equal(await p.textContent("#rounds"), "3 / 3");
+    assert.ok(await p.isEnabled("#maxRounds"));
     await p.click("#enable");
+    assert.match(await p.textContent("#warning"), /从 0 计数/);
     assert.equal(await p.getAttribute("#torrentFile", "required"), null);
     await p.click("#confirmation .close");
     console.log(
       "PASS legacy backup required, mismatch blocked, retry, reuse, locked settings",
     );
     Object.assign(fixture, {
+      target,
+      rounds: 4,
       pending: true,
       busy: true,
       enabled: true,

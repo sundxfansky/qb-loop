@@ -137,6 +137,19 @@
                   <option>GB</option>
                 </select>
               </div>
+              <label for="maxRounds" class="bar"
+                >最大轮次<small>留空或填 0 表示不限</small></label
+              >
+              <input
+                id="maxRounds"
+                type="number"
+                inputmode="numeric"
+                min="0"
+                max="1000000"
+                step="1"
+                placeholder="不限"
+                aria-describedby="hint"
+              />
               <p id="hint" role="status">
                 每 5 秒检查一次。达到阈值后，删除目标数据并重新下载。
               </p>
@@ -154,7 +167,7 @@
           <div id="events"></div>
         </section>
         <footer>
-          qB Loop v1.0.2 &nbsp; / &nbsp;
+          qB Loop v1.0.3 &nbsp; / &nbsp;
           <a
             href="https://github.com/sundxfansky/qb-loop"
             target="_blank"
